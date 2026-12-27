@@ -1,0 +1,43 @@
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+android_app {
+    name: "SmartiscanWeather",
+    srcs: ["src/**/*.kt"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    sdk_version: "system_current",
+    min_sdk_version: "36",
+    libs: ["org.smartiscan.ui.stubs.system", "org.smartiscan.sdk.stubs.system"],
+    uses_libs: ["org.smartiscan.ui", "org.smartiscan.sdk"],
+    jni_libs: ["libsmartiscan_weather"],
+    use_embedded_native_libs: true,
+    jni_uses_platform_apis: true,
+    static_libs: ["SmartiscanContactsCommon"],
+    certificate: "platform",
+    system_ext_specific: true,
+    optimize: { enabled: false },
+}
+
+rust_defaults {
+    name: "smartiscan_weather_defaults",
+    crate_name: "smartiscan_weather",
+    edition: "2021",
+    srcs: ["native/weather.rs"],
+    rustlibs: ["libjni", "libserde_json"],
+    prefer_rlib: true,
+    lints: "vendor",
+    clippy_lints: "vendor",
+}
+
+rust_ffi_shared {
+    name: "libsmartiscan_weather",
+    defaults: ["smartiscan_weather_defaults"],
+    system_ext_specific: true,
+}
+
+rust_test_host {
+    name: "smartiscan_weather_test",
+    defaults: ["smartiscan_weather_defaults"],
+}

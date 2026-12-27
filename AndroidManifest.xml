@@ -1,0 +1,22 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.smartiscan.weather">
+    <permission android:name="org.smartiscan.permission.READ_WEATHER" android:protectionLevel="signature|privileged" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <application android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="@string/app_name" android:icon="@drawable/weather">
+        <activity android:name=".CityWeather" android:exported="true" android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".SearchCityActivity" android:exported="false" android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />
+        <activity android:name=".CityListActivity" android:exported="false" />
+        <activity android:name=".WeatherAlertActivity" android:exported="false" />
+        <provider android:name=".WeatherProvider" android:authorities="org.smartiscan.weather" android:exported="true" android:permission="org.smartiscan.permission.READ_WEATHER" />
+        <service android:name=".RefreshJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
+    </application>
+</manifest>
