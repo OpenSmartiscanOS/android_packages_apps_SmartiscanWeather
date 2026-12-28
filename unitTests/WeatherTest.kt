@@ -5,6 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WeatherTest {
+    @Test fun calendarForecastUsesFiveLocalDatesAcrossNewYear() {
+        val start = LocalDate.of(2026, 12, 30)
+        fun day(offset: Long, low: Int = -1, high: Int = 7) =
+            Day(start.plusDays(offset), 18, high, low, null)
+        val rows = calendarDays(listOf(day(5), day(4), day(2, 8, 7), day(1),
+            day(0), day(1, 2), day(-1)), start)
+        assertEquals(listOf("2026-12-30", "2026-12-31", "2027-01-03"), rows.map { it.date.toString() })
+        assertEquals(listOf(-1, -1, -1), rows.map { it.low })
+    }
+
     @Test fun codeSystems() {
         assertEquals(31, chineseCode(20))
         assertEquals(99, chineseCode(301))

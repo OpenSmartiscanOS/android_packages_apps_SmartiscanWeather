@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 val dbThread = Executors.newSingleThreadExecutor()
 val network = Executors.newFixedThreadPool(3)
+private val DAILY = Uri.parse(Contract.DAILY_URI)
 
 class WeatherStore private constructor(private val app: Context) : SQLiteOpenHelper(app, "weather.db", null, 1) {
     companion object {
@@ -30,7 +31,9 @@ class WeatherStore private constructor(private val app: Context) : SQLiteOpenHel
         db.execSQL("INSERT INTO cities(id,name,code,position,active) VALUES('location','','',0,1)")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-    private fun notifyReaders() = app.contentResolver.notifyChange(Contract.CURRENT_URI, null)
+    private fun notifyReaders() {
+        app.contentResolver.notifyChange(listOf(Contract.CURRENT_URI, DAILY), null, 0)
+    }
     fun read(all: Boolean = false): State {
         val pages = ArrayList<Page>()
         var index = 0
@@ -146,17 +149,33 @@ class RefreshJob : JobService() {
 class WeatherProvider : ContentProvider() {
     private val columns = arrayOf(Contract.COLUMN_WEATHER_CODE, Contract.COLUMN_PUBLISH_TIME,
         Contract.COLUMN_TEMP_CELSIUS, Contract.COLUMN_TEMP_FAHRENHEIT, Contract.COLUMN_AQI, Contract.COLUMN_CITY)
+    private val dailyColumns = arrayOf(Contract.COLUMN_DATE, Contract.COLUMN_WEATHER_CODE, Contract.COLUMN_LOW_CELSIUS,
+        Contract.COLUMN_HIGH_CELSIUS, Contract.COLUMN_LOW_FAHRENHEIT, Contract.COLUMN_HIGH_FAHRENHEIT, Contract.COLUMN_CITY)
     override fun onCreate() = true
-    override fun getType(uri: Uri) = if (uri == Contract.CURRENT_URI) "vnd.android.cursor.item/vnd.org.smartiscan.weather" else null
+    override fun getType(uri: Uri) = when (uri) {
+        Contract.CURRENT_URI -> "vnd.android.cursor.item/vnd.org.smartiscan.weather"
+        DAILY -> "vnd.android.cursor.dir/vnd.org.smartiscan.weather.daily"
+        else -> null
+    }
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): MatrixCursor {
-        require(uri == Contract.CURRENT_URI && selection == null && args == null && sort == null)
-        val names = projection ?: columns
-        require(names.size in 1..columns.size && names.all { it in columns })
-        val result = MatrixCursor(names, 1)
+        require((uri == Contract.CURRENT_URI || uri == DAILY) && selection == null && args == null && sort == null)
+        val available = if (uri == DAILY) dailyColumns else columns
+        val names = projection ?: available
+        require(names.size in 1..available.size && names.all { it in available })
+        val indices = names.map { available.indexOf(it) }
+        val result = MatrixCursor(names, if (uri == DAILY) 5 else 1)
         val page = WeatherStore.get(requireNotNull(context)).read().page
         val r = page.report ?: return result
-        val values = listOf(r.code, r.pub, r.temp, r.temp.degrees(true), if (page.city.source == CN) r.aqi ?: -1 else -1, page.name)
-        result.addRow(names.map { values[columns.indexOf(it)] })
+        if (uri == DAILY) {
+            for (day in calendarDays(r.days, r.date)) {
+                val values = listOf(day.date.toString(), day.code, day.low, day.high,
+                    day.low.degrees(true), day.high.degrees(true), page.name)
+                result.addRow(indices.map { values[it] })
+            }
+        } else {
+            val values = listOf(r.code, r.pub, r.temp, r.temp.degrees(true), if (page.city.source == CN) r.aqi ?: -1 else -1, page.name)
+            result.addRow(indices.map { values[it] })
+        }
         return result
     }
     override fun delete(uri: Uri, s: String?, args: Array<out String>?): Int = throw UnsupportedOperationException()

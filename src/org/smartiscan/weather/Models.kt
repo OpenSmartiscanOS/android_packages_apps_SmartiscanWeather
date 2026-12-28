@@ -36,6 +36,12 @@ data class City(val key: String, val name: String, val lat: Double = 0.0, val lo
     val valid get() = cnKey.matches(key) || (key.matches(Regex("om:[0-9]+")) && lat in -90.0..90.0 && lon in -180.0..180.0)
 }
 data class Day(val date: LocalDate, val code: Int, val high: Int, val low: Int, val sun: String?)
+internal fun calendarDays(days: List<Day>, today: LocalDate): List<Day> {
+    val end = today.plusDays(4)
+    return days.filter { it.date in today..end && it.low <= it.high }
+        .distinctBy { it.date }.sortedBy { it.date }
+}
+
 data class Hour(val at: LocalDateTime, val code: Int, val temp: Int)
 data class HourColumn(val at: LocalDateTime, val icon: String, val description: String, val temp: Int?)
 data class Warning(val title: String, val pub: Long, val detail: String, val defense: String)
