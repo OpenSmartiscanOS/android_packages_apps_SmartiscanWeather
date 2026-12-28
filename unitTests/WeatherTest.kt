@@ -1,5 +1,6 @@
 package org.smartiscan.weather
 
+import java.time.LocalDate
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -29,5 +30,42 @@ class WeatherTest {
     }
     @Test fun thresholds() {
         assertEquals(listOf(0,1,1,2,3,4,5),listOf(50,51,100,101,151,201,301).map(::level))
+    }
+    @Test fun hoursCrossMidnightAndYearWithSunEvents() {
+        val dec = LocalDate.of(2026,12,31)
+        val jan = dec.plusDays(1)
+        val forecasts = listOf(Hour(dec.atTime(16,0),0,12),Hour(dec.atTime(23,0),1,1),
+            Hour(jan.atTime(6,0),13,-8),Hour(jan.atTime(7,0),0,-6),Hour(jan.atTime(8,0),0,-2))
+        val days = listOf(Day(dec,0,12,1,"07:15|16:45"), Day(jan,0,7,-8,"07:00|16:46"))
+        val columns = hourColumns(forecasts,days)
+        assertEquals(listOf("16:00","16:45","23:00","06:00","07:00","08:00"),columns.map { it.at.format(clock) })
+        assertEquals(listOf(12,null,1,-8,null,-2),columns.map { it.temp })
+        assertEquals(listOf("晴","日落","多云","阵雪","日出","晴"),columns.map { it.description })
+        assertEquals("little_icon_cloudy_night_shadow",columns[2].icon)
+        assertEquals("little_icon_snow_night_shadow",columns[3].icon)
+        assertEquals("01.01 星期五",jan.format(dayLabel))
+        assertEquals(5,hourColumns(forecasts,emptyList()).size)
+        assertEquals("little_icon_cloudy_shadow",hourColumns(forecasts,emptyList())[1].icon)
+    }
+    @Test fun shadowIconsFollowWeatherMeaning() {
+        assertEquals("little_icon_icerain_shadow",forecastIcon(6,true))
+        assertEquals("little_icon_moderaterain_shadow",forecastIcon(21))
+        assertEquals("little_icon_heavyrain_shadow",forecastIcon(22))
+        assertEquals("little_icon_storm_shadow",forecastIcon(23))
+        assertEquals("little_icon_moderatesnow_shadow",forecastIcon(26))
+        assertEquals("little_icon_heavysnow_shadow",forecastIcon(27))
+        assertEquals("little_icon_haze_shadow",forecastIcon(30))
+        assertEquals("little_icon_sandstorm_shadow",forecastIcon(chineseCode(20)))
+        assertEquals("little_icon_unknown_shadow",forecastIcon(chineseCode(301)))
+    }
+    @Test fun pollutantsPreserveDecimalAndMissingValues() {
+        assertEquals(0.65,Pollutant.CO.reading("0.65")!!,0.0)
+        assertNull(Pollutant.CO.reading("NaN"))
+        assertNull(Pollutant.CO.reading("-1"))
+        assertNull(Pollutant.CO.reading(null))
+        assertEquals("weather_air_good",Pollutant.CO.badge(10.0))
+        assertEquals("weather_air_mild_polluted",Pollutant.CO.badge(10.01))
+        assertEquals("weather_air_perfect",Pollutant.PM25.badge(35.0))
+        assertEquals("weather_air_severe_pollution_most",Pollutant.NO2.badge(2341.0))
     }
 }

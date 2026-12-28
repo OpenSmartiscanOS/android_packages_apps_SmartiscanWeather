@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.URL
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import javax.net.ssl.HttpsURLConnection
@@ -118,14 +119,14 @@ object WeatherApi {
                 val set = timestamp(it.str("to")) ?: return@let null
                 rise.format(clock) + "|" + set.format(clock)
             }
-            Point(start.plusDays(i.toLong()).toLocalDate().toString().takeLast(5), w.cn("from"), maxOf(a,b), minOf(a,b), sun, w.cn("to"))
+            Day(start.toLocalDate().plusDays(i.toLong()), w.cn("from"), maxOf(a,b), minOf(a,b), sun)
         }
         val h = root.optJSONObject("forecastHourly") ?: JSONObject()
         val base = timestamp(h.optJSONObject("weather")?.str("pubTime").orEmpty())
         val hours = (0..23).mapNotNull { i ->
             val t = h.arr("temperature")?.opt(i).temp() ?: return@mapNotNull null
             if (base == null || h.arr("weather")?.opt(i).num() == null) return@mapNotNull null
-            Point(base.plusHours(i.toLong()).format(clock), h.arr("weather").cn(i), t)
+            Hour(base.plusHours(i.toLong()).toLocalDateTime(), h.arr("weather").cn(i), t)
         }
         val now = System.currentTimeMillis()
         val alerts = root.optJSONArray("alerts").rows(16).mapNotNull { a ->
@@ -141,9 +142,9 @@ object WeatherApi {
             air?.opt("aqi").num()?.takeIf { it >= 0 }, c.value("feelsLike").temp(), c.value("humidity").num(),
             c.value("pressure").num(), wind?.value("direction").num()?.takeIf { it in 0..360 }, wind?.value("speed").num(),
             c.opt("uvIndex").num(), hours, days, alerts, air?.str("suggest", 512).orEmpty(),
-            listOf("pm25" to "PM2.5", "pm10" to "PM10", "o3" to "O₃").mapNotNull { (k, label) ->
-                air?.opt(k).num()?.let { "$label  $it" }
-            }.joinToString("     "))
+            Pollutant.values().mapNotNull { item ->
+                item.reading(air?.opt(item.key)?.toString())?.let { item to it }
+            }.toMap(), zone = pub.offset.id)
     }
     private fun abroad(root: JSONObject, us: Int?): Report {
         val c = root.getJSONObject("current")
@@ -158,13 +159,15 @@ object WeatherApi {
             val sun = runCatching { listOf("sunrise", "sunset").joinToString("|") {
                 LocalDateTime.parse(d.getJSONArray(it).getString(i)).format(clock)
             } }.getOrNull()
-            Point(d.getJSONArray("time").getString(i).takeLast(5), wmo(code), high, low, sun)
+            val date = runCatching { LocalDate.parse(d.getJSONArray("time").getString(i)) }.getOrNull()
+                ?: return@mapNotNull null
+            Day(date, wmo(code), high, low, sun)
         }
         val hours = (0 until minOf(512, h.getJSONArray("time").length())).asSequence().mapNotNull { i ->
             val at = LocalDateTime.parse(h.getJSONArray("time").getString(i))
             if (at < time.withMinute(0)) return@mapNotNull null
             val code = h.optJSONArray("weather_code")?.opt(i).num() ?: return@mapNotNull null
-            Point(at.format(clock), wmo(code), h.optJSONArray("temperature_2m")?.opt(i).temp() ?: return@mapNotNull null)
+            Hour(at, wmo(code), h.optJSONArray("temperature_2m")?.opt(i).temp() ?: return@mapNotNull null)
         }.take(24).toList()
         return Report(time.atZone(zone).toInstant().toEpochMilli(), requireNotNull(c.opt("temperature_2m").temp()),
             wmo(c.optInt("weather_code", -1)), us?.takeIf { it >= 0 }, c.opt("apparent_temperature").temp(),

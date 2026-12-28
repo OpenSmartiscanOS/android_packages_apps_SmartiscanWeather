@@ -16,8 +16,8 @@ import kotlin.math.abs
 private fun variant(code: Int?) = when (code) {
     1 -> "cloud"
     2 -> "overcast"
-    in 3..5, in 7..12, 19, in 21..25 -> "rain"
-    6, in 13..17, in 26..28 -> "snow"
+    in 3..12, 19, in 21..25 -> "rain"
+    in 13..17, in 26..28 -> "snow"
     18,32,49,57,58 -> "foggy"
     29,30,31 -> "sandstorm"
     in 53..56 -> "haze"
@@ -25,7 +25,8 @@ private fun variant(code: Int?) = when (code) {
     else -> "sunny"
 }
 private fun palette(s: State) = when (val v = variant(s.page.report?.code)) {
-    "error","cloud","overcast" -> "sunny"
+    "error","cloud" -> "sunny"
+    "overcast" -> "rain"
     else -> v
 }
 private fun buttonKey(name: String, palette: String, pressed: Boolean): String {
@@ -57,6 +58,8 @@ class CityWeather : WeatherActivity() {
     private var startX = 0f
     private var startY = 0f
     private var forecast: ScrollView? = null
+    private var hours: HorizontalScrollView? = null
+    private var inHourStrip = false
     private var offset = 0
     private var preceding: Page? = null
     private var precedingF = false
@@ -79,7 +82,10 @@ class CityWeather : WeatherActivity() {
         for (name in listOf("refresh","add","list")) for (pressed in listOf(false,true)) k.add(buttonKey(name,color,pressed))
         for (u in listOf("celsuis","fahrenheit")) for (mode in listOf("focus","unfocus")) k.add(u+"_"+mode+"_"+color)
         s.page.report?.let { r ->
-            (r.hours + r.days).forEach { k.add(icon(it)) }
+            r.columns.forEach { k += it.icon }
+            r.future.forEach { k += forecastIcon(it.code) }
+            r.particles.forEach { (pollutant,reading) -> k += pollutant.badge(reading) }
+            k += "weather_today_line"
             if (r.aqi != null) k += listOf("weather_aqi_seperator", "weather_aqi_tips")
             k += listOf("num_minus","anim_c","anim_f")
             (0..9).forEach { k += "num_$it" }
@@ -89,13 +95,14 @@ class CityWeather : WeatherActivity() {
     override fun render(s: State) {
         val p = s.page
         val r = p.report
-        val previous = preceding?.takeIf { it.id == p.id }
+        val previous = preceding?.takeIf { it.id == p.id && it.city.key == p.city.key }
         val oldF = precedingF
         preceding = p; precedingF = s.f
         main.removeCallbacks(refreshDue)
         if (!r?.alerts.isNullOrEmpty()) main.postDelayed(refreshDue,60000)
         val oldScroll = if (previous == null) 0 else forecast?.scrollY ?: 0
-        forecast = null
+        val oldHours = if (previous == null) 0 else hours?.scrollX ?: 0
+        forecast = null; hours = null
         val color = palette(s)
         root.surface(gradient(color))
         label(p.name,45,0x99000000.toInt(),true).at(36,120,1008,120).apply {
@@ -194,10 +201,21 @@ class CityWeather : WeatherActivity() {
                 top.setOnClickListener { open(WeatherAlertActivity::class.java) }
             }
             label("更新于 " + java.time.Instant.ofEpochMilli(r.pub).atZone(java.time.ZoneId.of(r.zone)).format(clock),25,0x99ffffff.toInt(),left=true).at(60,if (r.alerts.isEmpty()) 344 else 408,910,42,top)
-            forecast = ScrollView(this).at(0,0,1020,screen-1139,bottom).apply {
+            val content = Forecast(this,r,s.f,previous?.report != null && s.f != oldF,domestic,::img)
+            hours = content.hourStrip
+            forecast = ScrollView(this).at(0,0,1020,maxOf(240,screen-1139),bottom).apply {
                 isVerticalScrollBarEnabled = false
-                addView(Forecast(this@CityWeather,r,s.f,domestic,::img))
-                if (oldScroll > 0) post { scrollTo(0,oldScroll) }
+                isVerticalFadingEdgeEnabled = true
+                setFadingEdgeLength(px(45))
+                isFillViewport = true
+                addView(content)
+                if (oldScroll > 0 || oldHours > 0) addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                    override fun onLayoutChange(v: View, l: Int,t: Int,r: Int,b: Int,ol: Int,ot: Int,oldRight: Int,ob: Int) {
+                        removeOnLayoutChangeListener(this)
+                        scrollTo(0,oldScroll)
+                        content.hourStrip?.scrollTo(oldHours,0)
+                    }
+                })
             }
         }
         val gap = minOf(42,1080/s.pages.size)
@@ -263,11 +281,13 @@ class CityWeather : WeatherActivity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             startX = event.x; startY = event.y; offset = forecast?.scrollY ?: 0
+            val area = Rect()
+            inHourStrip = hours?.getGlobalVisibleRect(area) == true && area.contains(startX.toInt(),startY.toInt())
         }
         val s = state
         if (event.actionMasked == MotionEvent.ACTION_UP && s != null && startY > px(420)) {
             val dx = event.x-startX; val dy = event.y-startY
-            val horizontal = abs(dx)>px(155) && abs(dx)>abs(dy)*1.4 && (startY<px(1019) || startY>px(1019+825)-offset)
+            val horizontal = abs(dx)>px(155) && abs(dx)>abs(dy)*1.4 && !inHourStrip
             if (horizontal || (dy>px(205) && dy>abs(dx)*1.5 && offset == 0)) {
                 val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
                 super.dispatchTouchEvent(cancel); cancel.recycle()

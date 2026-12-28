@@ -143,7 +143,7 @@ class CityListActivity : WeatherActivity() {
             val unit = if (s.f) "°F" else "°C"
             val r = p.report
             val t = r?.temp?.unit(s.f) ?: "--$unit"
-            val today = r?.days?.firstOrNull()
+            val today = r?.today
             val name = (if (p.local && p.city.valid) "➤ " else "") + p.city.name
             label("$name  $t",45,0xff333333.toInt(),left=true).at(150,17,810,61,row).apply { maxLines = 1; setPadding(0,px(4),0,0) }
             label((r?.let { sky(it.code) } ?: "--") + " " + (today?.low?.unit(s.f) ?: "--$unit") + " 至 " +

@@ -1,6 +1,11 @@
 package org.smartiscan.weather
 
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.util.Locale
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
@@ -11,7 +16,7 @@ const val UNIT = "smartiscan_weather_temperature_unit"
 const val NETWORK_ERROR = "请检查网络连接后点击刷新按钮重试"
 const val GPS_ERROR = "请检查是否打开 GPS 定位服务"
 val cnKey = Regex("weathercn:[0-9]{9}")
-val clock = DateTimeFormatter.ofPattern("HH:mm")
+val clock = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 fun timestamp(s: String) = runCatching { OffsetDateTime.parse(s) }.getOrNull()
 fun Int.degrees(f: Boolean) = if (f) (this * 1.8 + 32).roundToInt() else this
 fun Int.unit(f: Boolean) = degrees(f).toString() + if (f) "°F" else "°C"
@@ -30,13 +35,20 @@ data class City(val key: String, val name: String, val lat: Double = 0.0, val lo
     val source get() = if (cnKey.matches(key)) CN else GLOBAL
     val valid get() = cnKey.matches(key) || (key.matches(Regex("om:[0-9]+")) && lat in -90.0..90.0 && lon in -180.0..180.0)
 }
-data class Point(val label: String, val code: Int, val high: Int, val low: Int? = null,
-                 val sun: String? = null, val night: Int? = null)
+data class Day(val date: LocalDate, val code: Int, val high: Int, val low: Int, val sun: String?)
+data class Hour(val at: LocalDateTime, val code: Int, val temp: Int)
+data class HourColumn(val at: LocalDateTime, val icon: String, val description: String, val temp: Int?)
 data class Warning(val title: String, val pub: Long, val detail: String, val defense: String)
 data class Report(val pub: Long, val temp: Int, val code: Int, val aqi: Int?, val feels: Int?,
                   val humidity: Int?, val pressure: Int?, val wind: Int?, val speed: Int?, val uv: Int?,
-                  val hours: List<Point>, val days: List<Point>, val alerts: List<Warning> = emptyList(),
-                  val advice: String = "", val particles: String = "", val zone: String = "Asia/Shanghai")
+                  val hours: List<Hour>, val days: List<Day>, val alerts: List<Warning> = emptyList(),
+                  val advice: String = "", val particles: Map<Pollutant, Double> = emptyMap(),
+                  val zone: String = "Asia/Shanghai") {
+    val date = LocalDate.now(ZoneId.of(zone))
+    val today = days.firstOrNull { it.date == date }
+    val future = days.filter { it.date > date }.distinctBy { it.date }.sortedBy { it.date }
+    val columns = hourColumns(hours, days)
+}
 data class Page(val id: String, val city: City, val fetched: Long = 0, val report: Report? = null) {
     val local get() = id == LOCAL
     val name get() = if (local && city.key.isEmpty()) "定位" else city.name
@@ -77,3 +89,69 @@ fun wmo(n: Int) = when (n) {
 fun level(aqi: Int) = listOf(50,100,150,200,300,Int.MAX_VALUE).indexOfFirst { aqi <= it }
 fun quality(aqi: Int) = listOf("优","良","轻度污染","中度污染","重度污染","严重污染")[level(aqi)]
 fun direction(angle: Int) = listOf("北","东北","东","东南","南","西南","西","西北")[(angle / 45.0).roundToInt() % 8] + "风"
+
+val dayLabel = DateTimeFormatter.ofPattern("MM.dd EEEE", Locale.SIMPLIFIED_CHINESE)
+val weekday = DateTimeFormatter.ofPattern("EEEE", Locale.SIMPLIFIED_CHINESE)
+
+fun forecastIcon(code: Int, night: Boolean = false): String {
+    val name = when (code) {
+        0 -> "sunny"
+        1 -> "cloudy"
+        2 -> "overcast"
+        3 -> "shower"
+        4 -> "thundershower"
+        5 -> "thundershowerhail"
+        6, 19 -> "icerain"
+        7 -> "lightrain"
+        8, 21 -> "moderaterain"
+        9, 22 -> "heavyrain"
+        in 10..12, in 23..25 -> "storm"
+        13 -> "snow"
+        14 -> "lightsnow"
+        15, 26 -> "moderatesnow"
+        16, 17, 27, 28 -> "heavysnow"
+        18, 32, 49, 57, 58 -> "foggy"
+        29, 30, in 53..56 -> "haze"
+        31 -> "sandstorm"
+        else -> "unknown"
+    }
+    val suffix = if (night && code in listOf(0, 1, 4, 5, 13)) "_night_shadow" else "_shadow"
+    return "little_icon_" + name + suffix
+}
+
+// Keep the date attached to each local time across midnight and year boundaries.
+fun hourColumns(hours: List<Hour>, days: List<Day>): List<HourColumn> {
+    if (hours.isEmpty()) return emptyList()
+    val daylight = mutableMapOf<LocalDate, ClosedRange<LocalDateTime>>()
+    for (day in days) {
+        val sun = day.sun ?: continue
+        val rise = runCatching { LocalTime.parse(sun.substringBefore('|'), clock) }.getOrNull() ?: continue
+        val set = runCatching { LocalTime.parse(sun.substringAfter('|'), clock) }.getOrNull() ?: continue
+        if (rise < set) daylight[day.date] = day.date.atTime(rise)..day.date.atTime(set)
+    }
+    val entries = hours.associateTo(sortedMapOf()) { hour ->
+        val night = daylight[hour.at.toLocalDate()]?.let { hour.at !in it } ?: false
+        hour.at to HourColumn(hour.at, forecastIcon(hour.code, night), sky(hour.code), hour.temp)
+    }
+    val window = entries.firstKey()..entries.lastKey()
+    for ((_, span) in daylight) {
+        if (span.start in window) entries[span.start] = HourColumn(span.start, "little_icon_sunrise_shadow", "日出", null)
+        if (span.endInclusive in window) entries[span.endInclusive] = HourColumn(span.endInclusive, "little_icon_sunset_shadow", "日落", null)
+    }
+    return entries.values.toList()
+}
+
+private val airBadges = listOf("perfect", "good", "mild_polluted", "moderately_polluted",
+    "severe_pollution", "severe_pollution_most")
+
+enum class Pollutant(val key: String, val label: String, vararg private val limits: Int) {
+    PM10("pm10", "PM10", 50, 150, 250, 350, 420),
+    PM25("pm25", "PM2.5", 35, 75, 115, 150, 250),
+    NO2("no2", "NO₂", 100, 200, 700, 1200, 2340),
+    O3("o3", "O₃", 160, 200, 300, 400, 800),
+    SO2("so2", "SO₂", 150, 500, 650, 800, 1600),
+    CO("co", "CO", 5, 10, 35, 60, 90);
+
+    fun reading(raw: String?) = raw?.toDoubleOrNull()?.takeIf { it in 0.0..10000.0 }
+    fun badge(value: Double) = "weather_air_" + airBadges[limits.count { value > it }]
+}
