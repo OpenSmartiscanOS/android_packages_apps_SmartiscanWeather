@@ -76,14 +76,10 @@ class WeatherStore private constructor(private val app: Context) : SQLiteOpenHel
         true
     }
     fun arrange(id: String, target: Int?) = change { db, state ->
-        val order = state.pages.map { it.id }.toMutableList()
-        if (!order.remove(id) || order.isEmpty()) return@change false
+        val order = reordered(state.pages.map { it.id },id,target) ?: return@change false
         if (target == null) {
             db.delete("cities", "id=?", arrayOf(id))
             if (state.page.id == id) db.execSQL("UPDATE cities SET active=1 WHERE id=?", arrayOf(order.first()))
-        } else {
-            if (id == LOCAL) return@change false
-            order.add(target.coerceIn(if (LOCAL in order) 1 else 0, order.size), id)
         }
         order.forEachIndexed { i, key -> db.execSQL("UPDATE cities SET position=? WHERE id=?", arrayOf<Any>(i,key)) }
         true

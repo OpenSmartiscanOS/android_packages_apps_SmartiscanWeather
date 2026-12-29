@@ -3,6 +3,7 @@ package org.smartiscan.weather
 import android.app.Activity
 import android.content.Intent
 import android.database.ContentObserver
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.*
 import android.os.*
@@ -16,6 +17,7 @@ import org.smartiscan.ui.*
 import org.smartiscan.ui.widget.TipToast
 import org.smartiscan.ui.widget.TitleBar
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 private val artwork = Executors.newSingleThreadExecutor()
 abstract class WeatherActivity : Activity() {
@@ -51,6 +53,28 @@ abstract class WeatherActivity : Activity() {
         setColor(color); cornerRadius = px(radius).toFloat()
     }
     protected fun img(key: String) = images[key]?.newDrawable(resources)?.mutate()
+    // Weather nine-patches in the theme keep the original xxhdpi fixed spans.
+    // Match R2 at 400 dpi before the usual short-side scaling.
+    protected fun patch(key: String): Drawable? {
+        val image = img(key) ?: return null
+        if (image !is NinePatchDrawable) return image
+        val factor = Design.scale(this) * 5f / 6f
+        return object : DrawableWrapper(image) {
+            override fun draw(canvas: Canvas) {
+                val w = (bounds.width() / factor).roundToInt().coerceAtLeast(1)
+                val h = (bounds.height() / factor).roundToInt().coerceAtLeast(1)
+                val level = canvas.save()
+                canvas.translate(bounds.left.toFloat(),bounds.top.toFloat())
+                canvas.scale(bounds.width().toFloat()/w, bounds.height().toFloat()/h)
+                image.setBounds(0,0,w,h)
+                image.draw(canvas)
+                canvas.restoreToCount(level)
+            }
+        }
+    }
+    protected fun addCity() {
+        if ((state?.pages?.size ?: 0) >= 36) tip(LIMIT_ERROR) else open(SearchCityActivity::class.java)
+    }
     protected fun picture(key: String, fallback: String = "", desc: String? = null, size: Int = 45): View {
         val art = img(key)
         return (if (art != null) ImageView(this).apply {

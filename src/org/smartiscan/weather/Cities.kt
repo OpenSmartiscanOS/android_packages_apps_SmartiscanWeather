@@ -12,6 +12,8 @@ import org.smartiscan.ui.widget.TextField
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+internal const val LIMIT_ERROR = "超过添加城市的上限，你需要删除一个已有城市才能添加新的城市"
+
 private val hot = "北京 天津 上海 广州 重庆 南京 杭州 福州 长沙 武汉 海口 成都 西安 厦门 苏州".split(' ').zip(
     "101010100 101030100 101020100 101280101 101040100 101190101 101210101 101230101 101250101 101200101 101310101 101270101 101110101 101230201 101190401".split(' ')
 ).map { (name,id) -> City("weathercn:$id",name) }
@@ -23,10 +25,12 @@ class SearchCityActivity : WeatherActivity() {
     private var requests = mutableListOf<java.util.concurrent.Future<*>>()
     private val search = Runnable { search(query) }
     override fun keys(s: State) = setOf("bg_location_city_item_default","bg_hot_city_item_default",
-        "bg_location_city_item_press","bg_hot_city_item_press","app.search.search_bar_left_icon")
+        "bg_location_city_item_press","bg_hot_city_item_press","app.search.search_bar_left_icon",
+        "bg_location_city_item_selected","bg_hot_city_item_selected","widget.titlebar.shadow",
+        "app.search.standard_icon_cancel","app.search.standard_icon_cancel_pressed")
     override fun render(s: State) {
-        View(this).at(0,0,1080,240).apply { setBackgroundColor(Color.WHITE); elevation = px(5).toFloat() }
-        val header = FrameLayout(this).at(0,120,1080,120).apply { elevation = px(6).toFloat() }
+        View(this).at(0,0,1080,240).apply { setBackgroundColor(Color.WHITE) }
+        val header = FrameLayout(this).at(0,120,1080,120)
         val field = TextField(this).at(15,21,945,78,header).apply {
             hint = "输入城市和地区"
             isSingleLine = true
@@ -45,7 +49,11 @@ class SearchCityActivity : WeatherActivity() {
         field.setPadding(px(90),0,px(12),0)
         field.setHintTextColor(0xffd0d0d0.toInt())
         picture("app.search.search_bar_left_icon","⌕").at(30,22,60,75,header)
-        label("×",60,0xff929292.toInt(),true).at(975,15,90,90,header).apply {
+        picture("app.search.standard_icon_cancel","×",size=60).at(975,15,90,90,header).apply {
+            if (this is ImageView) setImageDrawable(StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_pressed),img("app.search.standard_icon_cancel_pressed"))
+                addState(intArrayOf(),img("app.search.standard_icon_cancel"))
+            })
             contentDescription = "取消"; setOnClickListener { finish() }
         }
         val scroll = ScrollView(this).at(0,240,1080,screen-240)
@@ -54,6 +62,7 @@ class SearchCityActivity : WeatherActivity() {
         }
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(content)
+        View(this).at(0,240,1080,38).surface(img("widget.titlebar.shadow"))
         update()
         field.requestFocus()
         field.post { getSystemService(InputMethodManager::class.java)?.showSoftInput(field,0) }
@@ -61,7 +70,7 @@ class SearchCityActivity : WeatherActivity() {
     private fun add(city: City) {
         dbThread.execute {
             val ok = store.add(city)
-            main.post { if (ok) finish() else tip("超过添加城市的上限，你需要删除一个已有城市才能添加新的城市") }
+            main.post { if (ok) finish() else tip(LIMIT_ERROR) }
         }
     }
     private fun update() {
@@ -70,22 +79,31 @@ class SearchCityActivity : WeatherActivity() {
         if (query.isNotEmpty()) { main.postDelayed(search, 250); return }
         val grid = FrameLayout(this)
         content.addView(grid,px(1080),px(502))
-        label("热门城市",35,0xffa8a8a8.toInt(),true).at(60,60,140,47,grid).setPadding(0,px(4),0,0)
+        label("热门城市",35,0xffa8a8a8.toInt(),true).at(60,60,140,47,grid).apply {
+            setPadding(0,px(4),0,0)
+            typeface = org.smartiscan.ui.Fonts.typeface(context,org.smartiscan.ui.Fonts.WEIGHT_BOLD)
+        }
         fun cell(city: City, x: Int, y: Int, w: Int, local: Boolean) {
             val prefix = if (local) "bg_location_city_item_" else "bg_hot_city_item_"
-            label(if (local) "    定位" else city.name,33,0x99000000.toInt(),true).at(x,y,w,95,grid).apply {
-                val normal = img(prefix + "default")
+            val added = city.valid && state?.pages?.any { it.city.key == city.key } == true
+            label(if (local) "    " + city.name.ifEmpty { "定位" } else city.name,33,
+                if (added) 0x4d000000 else 0x99000000.toInt(),true).at(x,y,w,95,grid).apply {
+                val normal = patch(prefix + "default")
                 surface(if (normal == null) android.graphics.drawable.InsetDrawable(rounded(Color.WHITE,37),px(10))
                     else StateListDrawable().apply {
-                        addState(intArrayOf(android.R.attr.state_pressed), img(prefix + "press") ?: normal)
+                        addState(intArrayOf(android.R.attr.state_selected), patch(prefix + "selected") ?: normal)
+                        addState(intArrayOf(android.R.attr.state_pressed), patch(prefix + "press") ?: normal)
                         addState(intArrayOf(),normal)
                     })
                 setPadding(if (local) 0 else px(2),px(2),0,0)
                 typeface = org.smartiscan.ui.Fonts.typeface(context,org.smartiscan.ui.Fonts.WEIGHT_BOLD)
-                setOnClickListener { add(city) }
+                isSelected = added
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                setOnClickListener { if (added) tip("城市已添加") else add(city) }
             }
         }
-        cell(City("",""),35,122,201,true)
+        val location = state?.pages?.firstOrNull { it.local }?.city ?: City("", "")
+        cell(location,35,122,201,true)
         hot.forEachIndexed { i,c -> cell(c,35+i%6*167,217+i/6*95,167,false) }
     }
     private fun search(q: String) {
@@ -125,7 +143,7 @@ class SearchCityActivity : WeatherActivity() {
 }
 
 class CityListActivity : WeatherActivity() {
-    override fun keys(s: State) = setOf("remove_normal","list_icon_move","list_icon_move_disable")
+    override fun keys(s: State) = setOf("remove_normal","remove_pressed","list_icon_move","list_icon_move_disable")
     override fun render(s: State) {
         View(this).at(0,0,1080,120).setBackgroundColor(Color.WHITE)
         val scroll = ScrollView(this).at(0,240,1080,screen-345)
@@ -134,20 +152,27 @@ class CityListActivity : WeatherActivity() {
         for ((i,p) in s.pages.withIndex()) {
             val row = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
             list.addView(row,px(1080),px(147))
+            if (i == 0) View(this).at(0,0,1080,2,row).setBackgroundColor(0xfff2f2f2.toInt())
             View(this).at(0,145,1080,2,row).setBackgroundColor(0xfff2f2f2.toInt())
             fun remove() {
                 if (s.pages.size <= 1) { tip("请至少保留一个城市"); return }
                 dbThread.execute { store.arrange(p.id,null) }
             }
-            picture("remove_normal","⊖","删除城市").at(30,28,90,90,row).setOnClickListener { remove() }
+            picture("remove_normal","⊖","删除城市").at(30,28,90,90,row).apply {
+                if (this is ImageView) setImageDrawable(StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_pressed),img("remove_pressed") ?: img("remove_normal"))
+                    addState(intArrayOf(),img("remove_normal"))
+                })
+                setOnClickListener { remove() }
+            }
             val unit = if (s.f) "°F" else "°C"
             val r = p.report
             val t = r?.temp?.unit(s.f) ?: "--$unit"
             val today = r?.today
             val name = (if (p.local && p.city.valid) "➤ " else "") + p.city.name
-            label("$name  $t",45,0xff333333.toInt(),left=true).at(150,17,810,61,row).apply { maxLines = 1; setPadding(0,px(4),0,0) }
+            label("$name  $t",45,0xff333333.toInt(),left=true).at(150,17,810,61,row).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0,px(4),0,0) }
             label((r?.let { sky(it.code) } ?: "--") + " " + (today?.low?.unit(s.f) ?: "--$unit") + " 至 " +
-                (today?.high?.unit(s.f) ?: "--$unit"),34,0xff999999.toInt(),left=true).at(150,83,810,46,row).setPadding(0,px(2),0,0)
+                (today?.high?.unit(s.f) ?: "--$unit"),34,0x62000000,left=true).at(150,83,810,46,row).setPadding(0,px(2),0,0)
             val drag = picture(if (p.local) "list_icon_move_disable" else "list_icon_move","≡","拖动排序").at(971,0,109,147,row)
             row.setOnClickListener { dbThread.execute { store.select(p.id); main.post { finish() } } }
             var x = 0f; var y = 0f; var initial = 0
@@ -187,14 +212,14 @@ class CityListActivity : WeatherActivity() {
         }
         title("城市列表").apply {
             addLeftIcon("app.contacts.title.add").apply {
-                contentDescription = "添加城市"; setOnClickListener { open(SearchCityActivity::class.java) }
+                contentDescription = "添加城市"; setOnClickListener { addCity() }
             }
             addRightIcon("widget.titlebar.complete").apply { contentDescription = "完成"; setOnClickListener { finish() } }
         }
         val attribution = if (s.pages.any { it.city.valid && it.city.source == GLOBAL }) "小米天气 · Open-Meteo / GeoNames / CAMS" else "小米天气"
         if (attribution == "小米天气") {
-            label("相关气象数据来自",25,0xffababab.toInt()).at(372,screen-83,200,34)
-            label(attribution,29,0xffa6a6a6.toInt(),true).at(587,screen-86,120,41)
+            label("相关气象数据来自",25,0x4c000000).at(372,screen-83,200,34).setPadding(0,px(4),0,0)
+            label(attribution,30,0x4c000000,true).at(587,screen-86,120,41).setPadding(0,px(4),0,0)
         } else label("相关气象数据来自  $attribution",25,0xff999999.toInt()).at(0,screen-86,1080,41)
     }
 }

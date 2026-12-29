@@ -107,7 +107,7 @@ object WeatherApi {
         val c = root.getJSONObject("current")
         val pub = requireNotNull(timestamp(c.str("pubTime")))
         val d = root.optJSONObject("forecastDaily") ?: JSONObject()
-        val start = timestamp(d.str("pubTime")) ?: pub
+        val start = (timestamp(d.str("pubTime")) ?: pub).withOffsetSameInstant(pub.offset)
         val days = (0..14).mapNotNull { i ->
             val w = d.arr("weather")?.optJSONObject(i) ?: return@mapNotNull null
             val t = d.arr("temperature")?.optJSONObject(i) ?: return@mapNotNull null
@@ -117,7 +117,8 @@ object WeatherApi {
             val sun = d.arr("sunRiseSet")?.optJSONObject(i)?.let {
                 val rise = timestamp(it.str("from")) ?: return@let null
                 val set = timestamp(it.str("to")) ?: return@let null
-                rise.format(clock) + "|" + set.format(clock)
+                validSun(rise.withOffsetSameInstant(pub.offset).toLocalDateTime(),
+                    set.withOffsetSameInstant(pub.offset).toLocalDateTime(), start.toLocalDate().plusDays(i.toLong()))
             }
             Day(start.toLocalDate().plusDays(i.toLong()), w.cn("from"), maxOf(a,b), minOf(a,b), sun)
         }
@@ -126,20 +127,18 @@ object WeatherApi {
         val hours = (0..23).mapNotNull { i ->
             val t = h.arr("temperature")?.opt(i).temp() ?: return@mapNotNull null
             if (base == null || h.arr("weather")?.opt(i).num() == null) return@mapNotNull null
-            Hour(base.plusHours(i.toLong()).toLocalDateTime(), h.arr("weather").cn(i), t)
+            Hour(base.withOffsetSameInstant(pub.offset).plusHours(i.toLong()).toLocalDateTime(), h.arr("weather").cn(i), t)
         }
         val now = System.currentTimeMillis()
         val alerts = root.optJSONArray("alerts").rows(16).mapNotNull { a ->
-            val time = timestamp(a.str("pubTime"))?.toInstant()?.toEpochMilli() ?: return@mapNotNull null
-            val end = timestamp(a.str("endTime"))?.toInstant()?.toEpochMilli() ?: (time + 86400000)
-            if (end <= now || a.str("title").isBlank() || a.str("title").contains("解除")) return@mapNotNull null
-            Warning(a.str("title", 160), time, a.str("detail", 4096),
+            warning(a.str("title", 160), a.str("pubTime"), a.str("endTime"), a.str("detail", 4096),
                 a.optJSONArray("defense").rows(12).joinToString("\n") { it.str("defenseText", 512) })
+                ?.takeIf { it.visibleAt(now) }
         }
         val air = root.optJSONObject("aqi")?.takeIf { it.opt("status")?.toString() == "0" }
         val wind = c.optJSONObject("wind")
         return Report(pub.toInstant().toEpochMilli(), requireNotNull(c.value("temperature").temp()), c.cn("weather"),
-            air?.opt("aqi").num()?.takeIf { it >= 0 }, c.value("feelsLike").temp(), c.value("humidity").num(),
+            air?.opt("aqi").num()?.takeIf { it >= 0 }, c.value("feelsLike").temp(), c.value("humidity").num()?.takeIf { it in 0..100 },
             c.value("pressure").num(), wind?.value("direction").num()?.takeIf { it in 0..360 }, wind?.value("speed").num(),
             c.opt("uvIndex").num(), hours, days, alerts, air?.str("suggest", 512).orEmpty(),
             Pollutant.values().mapNotNull { item ->
@@ -150,29 +149,35 @@ object WeatherApi {
         val c = root.getJSONObject("current")
         val zone = ZoneId.of(root.getString("timezone"))
         val time = LocalDateTime.parse(c.getString("time"))
-        val h = root.getJSONObject("hourly")
-        val d = root.getJSONObject("daily")
+        val h = root.optJSONObject("hourly") ?: JSONObject()
+        val d = root.optJSONObject("daily") ?: JSONObject()
         val days = (0..14).mapNotNull { i ->
             val high = d.optJSONArray("temperature_2m_max")?.opt(i).temp() ?: return@mapNotNull null
             val low = d.optJSONArray("temperature_2m_min")?.opt(i).temp() ?: return@mapNotNull null
             val code = d.optJSONArray("weather_code")?.opt(i).num() ?: return@mapNotNull null
-            val sun = runCatching { listOf("sunrise", "sunset").joinToString("|") {
-                LocalDateTime.parse(d.getJSONArray(it).getString(i)).format(clock)
-            } }.getOrNull()
+            if (low > high) return@mapNotNull null
             val date = runCatching { LocalDate.parse(d.getJSONArray("time").getString(i)) }.getOrNull()
                 ?: return@mapNotNull null
+            val sun = runCatching {
+                validSun(LocalDateTime.parse(d.getJSONArray("sunrise").getString(i)),
+                    LocalDateTime.parse(d.getJSONArray("sunset").getString(i)), date)
+            }.getOrNull()
             Day(date, wmo(code), high, low, sun)
         }
-        val hours = (0 until minOf(512, h.getJSONArray("time").length())).asSequence().mapNotNull { i ->
-            val at = LocalDateTime.parse(h.getJSONArray("time").getString(i))
-            if (at < time.withMinute(0)) return@mapNotNull null
+        val times = h.optJSONArray("time")
+        val start = time.withMinute(0).withSecond(0).withNano(0)
+        var uv: Int? = null
+        val hours = (0 until minOf(512, times?.length() ?: 0)).asSequence().mapNotNull { i ->
+            val at = runCatching { LocalDateTime.parse(times?.getString(i)) }.getOrNull() ?: return@mapNotNull null
+            if (at < start) return@mapNotNull null
+            if (at == start) uv = h.optJSONArray("uv_index")?.opt(i).num()?.takeIf { it >= 0 }
             val code = h.optJSONArray("weather_code")?.opt(i).num() ?: return@mapNotNull null
             Hour(at, wmo(code), h.optJSONArray("temperature_2m")?.opt(i).temp() ?: return@mapNotNull null)
         }.take(24).toList()
         return Report(time.atZone(zone).toInstant().toEpochMilli(), requireNotNull(c.opt("temperature_2m").temp()),
             wmo(c.optInt("weather_code", -1)), us?.takeIf { it >= 0 }, c.opt("apparent_temperature").temp(),
-            c.opt("relative_humidity_2m").num(), c.opt("surface_pressure").num(),
+            c.opt("relative_humidity_2m").num()?.takeIf { it in 0..100 }, c.opt("surface_pressure").num(),
             c.opt("wind_direction_10m").num()?.takeIf { it in 0..360 }, c.opt("wind_speed_10m").num(),
-            h.optJSONArray("uv_index")?.opt(time.hour).num(), hours, days, zone = zone.id)
+            uv, hours, days, zone = zone.id)
     }
 }

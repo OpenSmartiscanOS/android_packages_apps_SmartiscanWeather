@@ -1,5 +1,6 @@
 package org.smartiscan.weather
 
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -20,8 +21,8 @@ val clock = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 fun timestamp(s: String) = runCatching { OffsetDateTime.parse(s) }.getOrNull()
 fun Int.degrees(f: Boolean) = if (f) (this * 1.8 + 32).roundToInt() else this
 fun Int.unit(f: Boolean) = degrees(f).toString() + if (f) "°F" else "°C"
-fun ago(time: Long): String {
-    val m = (System.currentTimeMillis() - time) / 60000
+fun ago(time: Long, now: Long = System.currentTimeMillis()): String {
+    val m = (now - time) / 60000
     return when {
         m < 1 -> "刚刚"
         m < 60 -> "$m 分钟前"
@@ -44,13 +45,32 @@ internal fun calendarDays(days: List<Day>, today: LocalDate): List<Day> {
 
 data class Hour(val at: LocalDateTime, val code: Int, val temp: Int)
 data class HourColumn(val at: LocalDateTime, val icon: String, val description: String, val temp: Int?)
-data class Warning(val title: String, val pub: Long, val detail: String, val defense: String)
+data class Warning(val title: String, val pub: Long, val detail: String, val defense: String, val end: Long) {
+    fun visibleAt(now: Long) = title.isNotBlank() && !title.contains("解除") && now in pub until end
+}
+
+internal fun warning(title: String, published: String, expires: String, detail: String, defense: String): Warning? {
+    fun millis(value: String) = runCatching { timestamp(value)?.toInstant()?.toEpochMilli() }.getOrNull()
+    val pub = millis(published) ?: return null
+    val end = if (expires.isBlank()) pub + 86400000L else millis(expires) ?: return null
+    return Warning(title, pub, detail, defense, end).takeIf { end > pub }
+}
+
+internal fun localDay(zone: String, now: Instant) = now.atZone(ZoneId.of(zone)).toLocalDate()
+internal fun nextMidnight(zone: String, date: LocalDate): Long =
+    date.plusDays(1).atStartOfDay(ZoneId.of(zone)).toInstant().toEpochMilli()
+
+internal fun validSun(rise: LocalDateTime, set: LocalDateTime, date: LocalDate): String? =
+    if (rise.toLocalDate() == date && set.toLocalDate() == date && rise < set)
+        rise.format(clock) + "|" + set.format(clock) else null
+
 data class Report(val pub: Long, val temp: Int, val code: Int, val aqi: Int?, val feels: Int?,
                   val humidity: Int?, val pressure: Int?, val wind: Int?, val speed: Int?, val uv: Int?,
                   val hours: List<Hour>, val days: List<Day>, val alerts: List<Warning> = emptyList(),
                   val advice: String = "", val particles: Map<Pollutant, Double> = emptyMap(),
                   val zone: String = "Asia/Shanghai") {
-    val date = LocalDate.now(ZoneId.of(zone))
+    val date = localDay(zone, Instant.now())
+    val nextChange = minOf(nextMidnight(zone, date), alerts.minOfOrNull { it.end } ?: Long.MAX_VALUE)
     val today = days.firstOrNull { it.date == date }
     val future = days.filter { it.date > date }.distinctBy { it.date }.sortedBy { it.date }
     val columns = hourColumns(hours, days)
@@ -160,4 +180,14 @@ enum class Pollutant(val key: String, val label: String, vararg private val limi
 
     fun reading(raw: String?) = raw?.toDoubleOrNull()?.takeIf { it in 0.0..10000.0 }
     fun badge(value: Double) = "weather_air_" + airBadges[limits.count { value > it }]
+}
+
+internal fun reordered(ids: List<String>, id: String, target: Int?): List<String>? {
+    val order = ids.toMutableList()
+    if (!order.remove(id) || order.isEmpty()) return null
+    if (target != null) {
+        if (id == LOCAL) return null
+        order.add(target.coerceIn(if (LOCAL in order) 1 else 0, order.size), id)
+    }
+    return order
 }

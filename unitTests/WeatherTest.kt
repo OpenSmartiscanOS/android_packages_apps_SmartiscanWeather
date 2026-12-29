@@ -78,4 +78,50 @@ class WeatherTest {
         assertEquals("weather_air_perfect",Pollutant.PM25.badge(35.0))
         assertEquals("weather_air_severe_pollution_most",Pollutant.NO2.badge(2341.0))
     }
+
+    @Test fun expiryAndCancellation() {
+        val start = "2026-12-31T23:00:00+08:00"
+        val end = "2027-01-01T00:00:00+08:00"
+        val alert = warning("道路冰雪",start,end,"","")!!
+        assertFalse(alert.visibleAt(alert.pub-1))
+        assertTrue(alert.visibleAt(alert.pub))
+        assertTrue(alert.visibleAt(alert.end-1))
+        assertFalse(alert.visibleAt(alert.end))
+        assertFalse(alert.copy(title="解除冰冻").visibleAt(alert.pub))
+        assertNull(warning("低温",end,start,"",""))
+        assertNull(warning("低温",start,"invalid","",""))
+        assertEquals(86400000L,warning("低温",start,"","","")!!.end-alert.pub)
+    }
+
+    @Test fun ageThresholds() {
+        val labels = listOf(59999L,60000L,3600000L,86400000L).map { ago(0,it) }
+        assertEquals(listOf("刚刚更新","1 分钟前更新","1 小时前更新","1 天前更新"),labels)
+    }
+
+    @Test fun forecastWindowUsesCityMidnight() {
+        val now = java.time.Instant.parse("2026-12-31T16:00:00Z")
+        val sh = localDay("+08:00",now)
+        val la = localDay("America/Los_Angeles",now)
+        assertEquals("2027-01-01",sh.toString())
+        assertEquals("2026-12-31",la.toString())
+        assertEquals(now.toEpochMilli(),nextMidnight("+08:00",la))
+        assertEquals(16*3600000L,nextMidnight("America/Los_Angeles",la)-now.toEpochMilli())
+    }
+
+    @Test fun invalidSunPairIsOmitted() {
+        val day = LocalDate.of(2026,12,31)
+        val a = day.atTime(7,0); val b = day.atTime(16,56)
+        assertNull(validSun(a,b.plusDays(1),day))
+        assertNull(validSun(b,a,day))
+        assertEquals("07:00|16:56",validSun(a,b,day))
+    }
+
+    @Test fun cityOrderPinsLocationAndProtectsLast() {
+        val ids = listOf(LOCAL,"a","b")
+        assertNull(reordered(listOf(LOCAL),LOCAL,null))
+        assertNull(reordered(ids,LOCAL,2))
+        assertEquals(listOf(LOCAL,"b","a"),reordered(ids,"b",0))
+        assertEquals(listOf("a","b"),reordered(ids,LOCAL,null))
+        assertEquals(listOf("b","a"),reordered(ids.drop(1),"a",9))
+    }
 }

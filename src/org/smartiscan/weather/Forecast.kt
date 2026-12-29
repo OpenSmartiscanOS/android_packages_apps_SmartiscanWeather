@@ -236,6 +236,7 @@ class WeatherAlertActivity : WeatherActivity() {
         }
         if (list.childCount == 0) finish()
         title("天气预警").addLeftIcon("widget.titlebar.back").setOnClickListener { finish() }
-        main.removeCallbacks(tick); main.postDelayed(tick,60000)
+        main.removeCallbacks(tick)
+        s.page.report?.let { main.postDelayed(tick, (it.nextChange - System.currentTimeMillis()).coerceIn(1L, 60000L)) }
     }
 }
