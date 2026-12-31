@@ -182,9 +182,9 @@ class CityWeather : WeatherActivity() {
         button("add","添加城市","+",824) { addCity() }
         button("list","以列表形式显示","≡",942) { open(CityListActivity::class.java) }
         val top = FrameLayout(this).at(30,442,1020,517)
-        top.surface(patch("bg_weather_info_" + variant(r?.code)) ?: rounded(0xff679cea.toInt()))
+        top.surface(patch("bg_weather_info_" + variant(r?.code), fixedDensityScale = true) ?: rounded(0xff679cea.toInt()))
         val bottom = FrameLayout(this).at(30,1019,1020,maxOf(240,screen-1139))
-        bottom.surface(patch("bg_forecast_$color") ?: rounded(0x10668cd2))
+        bottom.surface(patch("bg_forecast_$color", fixedDensityScale = true) ?: rounded(0x10668cd2))
         val face = FrameLayout(this).at(0,0,1020,517,top)
         moving += face
         val autoRefresh = attempted != p.id && (p.city.valid || hasLocation()) &&

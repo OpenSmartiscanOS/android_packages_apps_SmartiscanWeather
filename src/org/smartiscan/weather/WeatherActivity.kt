@@ -55,7 +55,7 @@ abstract class WeatherActivity : Activity() {
     protected fun img(key: String) = images[key]?.newDrawable(resources)?.mutate()
     // Weather nine-patches in the theme keep the original xxhdpi fixed spans.
     // Match R2 at 400 dpi before the usual short-side scaling.
-    protected fun patch(key: String): Drawable? {
+    protected fun patch(key: String, fixedDensityScale: Boolean = false): Drawable? {
         val image = img(key) ?: return null
         if (image !is NinePatchDrawable) return image
         val factor = Design.scale(this) * 5f / 6f
@@ -64,8 +64,12 @@ abstract class WeatherActivity : Activity() {
                 val w = (bounds.width() / factor).roundToInt().coerceAtLeast(1)
                 val h = (bounds.height() / factor).roundToInt().coerceAtLeast(1)
                 val level = canvas.save()
+                if (fixedDensityScale) canvas.clipRect(bounds)
                 canvas.translate(bounds.left.toFloat(),bounds.top.toFloat())
-                canvas.scale(bounds.width().toFloat()/w, bounds.height().toFloat()/h)
+                if (fixedDensityScale) {
+                    // Resource nine-patches round their internal bounds and retain the density ratio.
+                    canvas.scale(factor, factor)
+                } else canvas.scale(bounds.width().toFloat()/w, bounds.height().toFloat()/h)
                 image.setBounds(0,0,w,h)
                 image.draw(canvas)
                 canvas.restoreToCount(level)
