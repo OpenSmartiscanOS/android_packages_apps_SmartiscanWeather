@@ -5,6 +5,7 @@ import android.graphics.drawable.StateListDrawable
 import android.text.*
 import android.view.*
 import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import org.smartiscan.contacts.common.Pinyin
@@ -31,9 +32,13 @@ class SearchCityActivity : WeatherActivity() {
     override fun render(s: State) {
         View(this).at(0,0,1080,240).apply { setBackgroundColor(Color.WHITE) }
         val header = FrameLayout(this).at(0,120,1080,120)
-        val field = TextField(this).at(15,21,945,78,header).apply {
+        val searchSurface = FrameLayout(this).at(15,21,945,78,header).apply {
+            surface(rounded(0xfff5f5f5.toInt(),39).apply { setStroke(px(2),0xffededed.toInt()) })
+        }
+        val field = TextField(this).at(90,15,855,47,searchSurface).apply {
             hint = "输入城市和地区"
             isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_DONE
             filters = arrayOf(InputFilter.LengthFilter(64))
             setText(query); setSelection(query.length)
             addTextChangedListener(object : TextWatcher {
@@ -44,10 +49,16 @@ class SearchCityActivity : WeatherActivity() {
                 }
             })
         }
-        field.surface(rounded(0xfff5f5f5.toInt(),39).apply { setStroke(px(2),0xffededed.toInt()) })
+        field.surface(null)
         field.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,org.smartiscan.ui.Design.textPx(this,35f))
-        field.setPadding(px(90),0,px(12),0)
+        // Match the A11 text baseline within the 47 design-pixel editor.
+        field.setPadding(0,px(3),px(12),0)
         field.setHintTextColor(0xffd0d0d0.toInt())
+        fun focusEditor() {
+            field.requestFocus()
+            field.post { getSystemService(InputMethodManager::class.java)?.showSoftInput(field,0) }
+        }
+        searchSurface.setOnClickListener { focusEditor() }
         picture("app.search.search_bar_left_icon","⌕").at(30,22,60,75,header)
         picture("app.search.standard_icon_cancel","×",size=60).at(975,15,90,90,header).apply {
             if (this is ImageView) setImageDrawable(StateListDrawable().apply {
@@ -64,8 +75,7 @@ class SearchCityActivity : WeatherActivity() {
         scroll.addView(content)
         View(this).at(0,240,1080,38).surface(img("widget.titlebar.shadow"))
         update()
-        field.requestFocus()
-        field.post { getSystemService(InputMethodManager::class.java)?.showSoftInput(field,0) }
+        focusEditor()
     }
     private fun add(city: City) {
         dbThread.execute {
