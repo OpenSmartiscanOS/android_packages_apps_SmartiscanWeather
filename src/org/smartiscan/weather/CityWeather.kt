@@ -328,27 +328,19 @@ class CityWeather : WeatherActivity() {
             val down = changingUnit && !f
             val first = if (down) current else old
             val last = if (down) old else current
-            val step = if (first < last) 1 else -1
-            val count = abs(last-first)
-            val middle = listOf(first+2*step,last-2*step).map { abs(it).toString().length }
+            val availableBlur = (1..3).filterTo(mutableSetOf()) { img("mohuzhong_$it") != null }
             var travel = -rowHeight
-            fun append(view: View, height: Int = rowHeight) {
+            for (row in temperatureStrip(first,last,changingUnit,availableBlur)) {
+                val view = when (row) {
+                    is TemperatureRow.Number -> digits(row.value,row.phase)
+                    is TemperatureRow.Blur -> FrameLayout(this).apply {
+                        if (row.digits > 0) picture("mohuzhong_" + row.digits)
+                            .at(0,0,row.digits*85+5,1438,this)
+                    }
+                }
+                val height = if (row is TemperatureRow.Blur) px(1438) else rowHeight
                 strip.addView(view,px(925),height)
                 travel += height
-            }
-            if (changingUnit && count >= 6 && middle.all { img("mohuzhong_$it") != null }) {
-                for (i in 0..2) append(digits(first+i*step,i))
-                for (n in middle) {
-                    val row = FrameLayout(this)
-                    picture("mohuzhong_$n").at(0,0,n*85+5,1438,row)
-                    append(row,px(1438))
-                }
-                for (i in 2 downTo 0) append(digits(last-i*step,i))
-            } else {
-                for (i in 0..count) {
-                    val phase = if (changingUnit) minOf(i,count-i,2) else 0
-                    append(digits(first+i*step,phase))
-                }
             }
             target.visibility = View.INVISIBLE
             frame.addView(strip,px(925),rowHeight+travel)
