@@ -18,6 +18,9 @@ const val NETWORK_ERROR = "请检查网络连接后点击刷新按钮重试"
 const val GPS_ERROR = "请检查是否打开 GPS 定位服务"
 val cnKey = Regex("weathercn:[0-9]{9}")
 val clock = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+private val publicationClock = DateTimeFormatter.ofPattern("MM/dd HH:mm", Locale.ROOT)
+internal fun updatedTime(published: Long, zone: String): String =
+    Instant.ofEpochMilli(published).atZone(ZoneId.of(zone)).format(publicationClock)
 fun timestamp(s: String) = runCatching { OffsetDateTime.parse(s) }.getOrNull()
 fun Int.degrees(f: Boolean) = if (f) (this * 1.8 + 32).roundToInt() else this
 fun Int.unit(f: Boolean) = degrees(f).toString() + if (f) "°F" else "°C"

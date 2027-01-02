@@ -239,7 +239,7 @@ class CityWeather : WeatherActivity() {
                 picture("alert_right_icon","›").at(910,349,25,35,face)
                 top.setOnClickListener { open(WeatherAlertActivity::class.java) }
             }
-            label("更新于 " + java.time.Instant.ofEpochMilli(r.pub).atZone(java.time.ZoneId.of(r.zone)).format(clock),25,0x99ffffff.toInt(),left=true).at(60,if (r.alerts.isEmpty()) 344 else 408,910,42,face)
+            label("更新于 " + updatedTime(r.pub,r.zone),25,0x99ffffff.toInt(),left=true).at(60,if (r.alerts.isEmpty()) 344 else 408,910,42,face)
             val content = Forecast(this,r,s.f,previous?.report != null && s.f != oldF,domestic,::img)
             hours = content.hourStrip
             forecast = ScrollView(this).at(0,0,1020,maxOf(240,screen-1139),bottom).apply {
